@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Jumping Ball Runner</title>
+  <style>
+    body {
+      margin: 0;
+      overflow: hidden;
+      background: #87CEEB;
+      font-family: "Comic Sans MS", cursive, sans-serif;
+      user-select: none;
+    }
+    canvas {
+      display: block;
+      margin: 0 auto;
+      background: linear-gradient(to top, #87CEEB 60%, #fff);
+    }
+    #ui {
+      position: absolute;
+      top: 10px;
+      left: 50%;
+      transform: translateX(-50%);
+      text-align: center;
+      color: #fff;
+      font-size: 22px;
+      text-shadow: 2px 2px 4px #000;
+    }
+    #retry {
+      margin-top: 10px;
+      padding: 8px 20px;
+      font-size: 18px;
+      border: none;
+      border-radius: 10px;
+      background: #ff4081;
+      color: #fff;
+      cursor: pointer;
+      display: none;
+      box-shadow: 0 4px 6px rgba(0,0,0,0.3);
+    }
+    #retry:hover { background: #f50057; }
+  </style>
+</head>
+<body>
+  <div id="ui">
+    <div id="score">Score: 0</div>
+    <div id="highscore">High Score: 0</div>
+    <button id="retry">Retry</button>
+  </div>
+  <canvas id="game"></canvas>
+
+  <script>
+    const canvas = document.getElementById("game");
+    const ctx = canvas.getContext("2d");
+    canvas.width = window.innerWidth;
+    canvas.height = window.innerHeight;
+
+    let score = 0, highscore = 0;
+    let gameSpeed = 6;
+    let gravity = 1.2;
+    let obstacles = [];
+    let isGameOver = false;
+    const retryBtn = document.getElementById("retry");
+    const scoreEl = document.getElementById("score");
+    const highscoreEl = document.getElementById("highscore");
+
+    // funny sounds
+    const jumpSound = new Audio("https://actions.google.com/sounds/v1/cartoon/wood_plank_flicks.ogg");
+    const crashSound = new Audio("https://actions.google.com/sounds/v1/cartoon/clang_and_wobble.ogg");
+    const scoreSound = new Audio("https://actions.google.com/sounds/v1/cartoon/pop.ogg");
+
+    class Player {
+      constructor() {
+        this.size = 50;
+        this.x = 150;
+        this.y = canvas.height - this.size - 50;
+        this.dy = 0;
+        this.jumpForce = 20;
+        this.grounded = false;
+        this.jumpTimer = 0;
+        this.color = "#ffeb3b";
+      }
+      draw() {
+        ctx.fillStyle = this.color;
+        ctx.beginPath();
+        ctx.arc(this.x, this.y, this.size / 2, 0, Math.PI * 2);
+        ctx.fill();
+        // cartoon eyes
+        ctx.fillStyle = "#000";
+        ctx.beginPath(); ctx.arc(this.x - 10, this.y - 10, 5, 0, Math.PI * 2); ctx.fill();
+        ctx.beginPath(); ctx.arc(this.x + 10, this.y - 10, 5, 0, Math.PI * 2); ctx.fill();
+        // smile
+        ctx.beginPath(); ctx.arc(this.x, this.y + 5, 10, 0, Math.PI); ctx.stroke();
+      }
+      jump() {
+        if (this.grounded && this.jumpTimer === 0) {
+          this.jumpTimer = 1;
+          this.dy = -this.jumpForce;
+          jumpSound.play();
+        }
+      }
+      update() {
+        if (this.jumpTimer > 0) this.jumpTimer++;
+        if (this.jumpTimer > 15) this.jumpTimer = 0;
+
+        this.y += this.dy;
+        if (this.y + this.size / 2 < canvas.height - 50) {
+          this.dy += gravity;
+          this.grounded = false;
+        } else {
+          this.y = canvas.height - this.size / 2 - 50;
+          this.dy = 0;
+          this.grounded = true;
+        }
+        this.draw();
+      }
+    }
+
+    class Obstacle {
+      constructor() {
+        this.size = Math.random() * 30 + 20;
+        this.x = canvas.width + this.size;
+        this.y = canvas.height - this.size - 50;
+        this.color = "#4CAF50";
+      }
+      draw() {
+        ctx.fillStyle = this.color;
+        ctx.fillRect(this.x, this.y, this.size, this.size);
+        ctx.fillStyle = "#000";
+        ctx.fillRect(this.x + this.size/4, this.y + this.size/4, this.size/2, this.size/2); // face
+      }
+      update() {
+        this.x -= gameSpeed;
+        this.draw();
+      }
+    }
+
+    const player = new Player();
+
+    function spawnObstacle() {
+      obstacles.push(new Obstacle());
+    }
+
+    let spawnTimer = 100;
+    function updateGame() {
+      if (isGameOver) return;
+
+      requestAnimationFrame(updateGame);
+      ctx.clearRect(0,0,canvas.width,canvas.height);
+
+      // parallax background
+      ctx.fillStyle = "#6ab04c";
+      ctx.fillRect(0, canvas.height-50, canvas.width, 50);
+      ctx.fillStyle = "#22a6b3";
+      ctx.fillRect(0, canvas.height-100, canvas.width, 50);
+
+      player.update();
+
+      spawnTimer--;
+      if (spawnTimer <= 0) {
+        spawnObstacle();
+        spawnTimer = Math.random() * 60 + 80;
+      }
+
+      for (let i = 0; i < obstacles.length; i++) {
+        let obs = obstacles[i];
+        obs.update();
+        if (obs.x + obs.size < 0) {
+          obstacles.splice(i, 1);
+          score++;
+          scoreSound.play();
+          scoreEl.textContent = "Score: " + score;
+          if (score > highscore) {
+            highscore = score;
+            highscoreEl.textContent = "High Score: " + highscore;
+          }
+        }
+        // collision
+        if (player.x < obs.x + obs.size &&
+            player.x + player.size/2 > obs.x &&
+            player.y < obs.y + obs.size &&
+            player.y + player.size/2 > obs.y) {
+          crashSound.play();
+          gameOver();
+        }
+      }
+
+      gameSpeed += 0.002; // increase speed
+    }
+
+    function gameOver() {
+      isGameOver = true;
+      retryBtn.style.display = "inline-block";
+      ctx.fillStyle = "rgba(0,0,0,0.5)";
+      ctx.fillRect(0,0,canvas.width,canvas.height);
+      ctx.fillStyle = "#fff";
+      ctx.font = "48px Comic Sans MS";
+      ctx.fillText("Game Over!", canvas.width/2 - 120, canvas.height/2);
+    }
+
+    function startGame() {
+      score = 0;
+      gameSpeed = 6;
+      obstacles = [];
+      isGameOver = false;
+      scoreEl.textContent = "Score: 0";
+      retryBtn.style.display = "none";
+      updateGame();
+    }
+
+    document.addEventListener("keydown", e => {
+      if (e.code === "Space" || e.code === "ArrowUp") player.jump();
+    });
+    document.addEventListener("click", () => player.jump());
+    retryBtn.addEventListener("click", startGame);
+
+    startGame();
+  </script>
+</body>
+</html>
